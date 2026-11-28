@@ -81,13 +81,22 @@ export default function Commande({ benevole }) {
     chargerProduits()
   }, [chargerProduits])
 
+  // Même ordre d'affichage que l'écran Vente (goodies, puis adulte, puis
+  // enfant, et au sein d'une catégorie l'ordre réglable depuis l'onglet
+  // Produits) — plus l'ordre alphabétique, pour que le même article se
+  // retrouve au même endroit sur les deux écrans.
+  const ORDRE_CATEGORIES = { goodies: 0, adulte: 1, enfant: 2 }
+
   const produitsAffiches = useMemo(() => {
     const texte = recherche.trim().toLowerCase()
     return produits
       .filter((p) => categoriesActives[categorieProduit(p)])
       .filter((p) => !texte || p.nom.toLowerCase().includes(texte))
       .slice()
-      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }))
+      .sort(
+        (a, b) =>
+          ORDRE_CATEGORIES[categorieProduit(a)] - ORDRE_CATEGORIES[categorieProduit(b)]
+      )
   }, [produits, categoriesActives, recherche])
 
   function basculerCategorie(cle) {
