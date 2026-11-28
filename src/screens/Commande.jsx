@@ -148,15 +148,16 @@ export default function Commande({ benevole }) {
   const [paiementCreationEnCours, setPaiementCreationEnCours] = useState(false)
   const [erreurPaiementCreation, setErreurPaiementCreation] = useState(null)
 
-  // --- Panier flottant : raccourci pour rejoindre directement le bouton
-  // de validation, tout en bas de la page (après le long catalogue).
+  // --- Panier flottant : raccourci pour rejoindre directement le
+  // récapitulatif du panier (juste avant le catalogue).
   const refBoutonEnregistrer = useRef(null)
+  const refRecapitulatif = useRef(null)
   const totalArticlesPanier = useMemo(
     () => lignes.reduce((total, l) => total + l.quantite, 0),
     [lignes]
   )
   function allerAuRecapitulatif() {
-    refBoutonEnregistrer.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    refRecapitulatif.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   async function enregistrerCommande() {
@@ -315,6 +316,35 @@ export default function Commande({ benevole }) {
           ))}
         </div>
 
+        <h3 ref={refRecapitulatif} style={{ marginTop: 0, marginBottom: 10, scrollMarginTop: 16 }}>
+          Récapitulatif
+        </h3>
+        {lignes.length === 0 ? (
+          <p className="panier-vide">Aucun article ajouté pour l'instant</p>
+        ) : (
+          <div className="panier-lignes" style={{ maxWidth: 520, marginBottom: 20 }}>
+            {lignes.map((l) => (
+              <div className="panier-ligne" key={l.cle}>
+                <div className="panier-ligne-info">
+                  <span className="panier-ligne-nom">{l.nom_produit}</span>
+                  <span className="panier-ligne-detail">
+                    {l.taille ? `${l.taille} · ` : ''}Quantité : {l.quantite}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="bouton-icone"
+                  title="Retirer cet article"
+                  onClick={() => retirerLigne(l.cle)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <h3 style={{ marginBottom: 10 }}>Catalogue</h3>
         {chargementProduits && <p className="chargement">Chargement des produits…</p>}
         {erreurProduits && <p className="erreur">{erreurProduits}</p>}
 
@@ -348,32 +378,6 @@ export default function Commande({ benevole }) {
                 </button>
               )
             })}
-          </div>
-        )}
-
-        <h3 style={{ marginTop: 24, marginBottom: 10 }}>Récapitulatif</h3>
-        {lignes.length === 0 ? (
-          <p className="panier-vide">Aucun article ajouté pour l'instant</p>
-        ) : (
-          <div className="panier-lignes" style={{ maxWidth: 520 }}>
-            {lignes.map((l) => (
-              <div className="panier-ligne" key={l.cle}>
-                <div className="panier-ligne-info">
-                  <span className="panier-ligne-nom">{l.nom_produit}</span>
-                  <span className="panier-ligne-detail">
-                    {l.taille ? `${l.taille} · ` : ''}Quantité : {l.quantite}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="bouton-icone"
-                  title="Retirer cet article"
-                  onClick={() => retirerLigne(l.cle)}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
           </div>
         )}
 
