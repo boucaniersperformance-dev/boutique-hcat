@@ -10,6 +10,7 @@ import CommandeAjoutModal from '../components/CommandeAjoutModal.jsx'
 import PaiementModal from '../components/PaiementModal.jsx'
 import FinaliserCommandeModal from '../components/FinaliserCommandeModal.jsx'
 import CalendrierRetraitAdmin from '../components/CalendrierRetraitAdmin.jsx'
+import IdeesGoodiesAdmin from '../components/IdeesGoodiesAdmin.jsx'
 import { useFermetureRetour } from '../lib/useFermetureRetour.js'
 
 function telephoneValide(t) {
@@ -892,6 +893,7 @@ export default function Commande({ benevole }) {
       )}
 
       {estResponsable && <CalendrierRetraitAdmin benevoleId={benevole.id} />}
+      {estResponsable && <IdeesGoodiesAdmin benevoleId={benevole.id} />}
 
       <div className="bloc" style={{ marginTop: 32 }}>
         <h3 style={{ marginBottom: 10 }}>Objet de la commande</h3>
