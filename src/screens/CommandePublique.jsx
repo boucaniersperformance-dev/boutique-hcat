@@ -345,6 +345,39 @@ export default function CommandePublique() {
     setCommandesSuivi(data || [])
   }
 
+  // --- Idées de goodies (boîte à idées, page publique) : une suggestion
+  // simple transmise aux responsables, sans compte ni mot de passe.
+  const [descriptionIdee, setDescriptionIdee] = useState('')
+  const [lienIdee, setLienIdee] = useState('')
+  const [nomIdee, setNomIdee] = useState('')
+  const [telephoneIdee, setTelephoneIdee] = useState('')
+  const [envoiIdeeEnCours, setEnvoiIdeeEnCours] = useState(false)
+  const [erreurIdee, setErreurIdee] = useState(null)
+  const [messageSuccesIdee, setMessageSuccesIdee] = useState(null)
+
+  async function envoyerIdee() {
+    if (!descriptionIdee.trim()) return
+    setEnvoiIdeeEnCours(true)
+    setErreurIdee(null)
+    setMessageSuccesIdee(null)
+    const { error } = await supabase.rpc('proposer_idee_goodie', {
+      p_description: descriptionIdee.trim(),
+      p_lien: lienIdee.trim() || null,
+      p_nom_client: nomIdee.trim() || null,
+      p_telephone_client: telephoneIdee.trim() || null,
+    })
+    setEnvoiIdeeEnCours(false)
+    if (error) {
+      setErreurIdee(error.message || "L'envoi a échoué. Réessaie.")
+      return
+    }
+    setDescriptionIdee('')
+    setLienIdee('')
+    setNomIdee('')
+    setTelephoneIdee('')
+    setMessageSuccesIdee('Merci, ton idée a bien été transmise aux responsables ✓')
+  }
+
   if (introVisible) {
     return <IntroVideo onTerminer={() => setIntroVisible(false)} />
   }
@@ -390,6 +423,13 @@ export default function CommandePublique() {
             onClick={() => setOngletActif('suivi')}
           >
             📦 Suivi commande
+          </button>
+          <button
+            type="button"
+            className={`onglet-bouton${ongletActif === 'idees' ? ' actif' : ''}`}
+            onClick={() => setOngletActif('idees')}
+          >
+            💡 Idées
           </button>
         </div>
 
@@ -468,6 +508,73 @@ export default function CommandePublique() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {ongletActif === 'idees' && (
+          <div className="bloc">
+            <p style={{ color: 'var(--texte-clair)', marginBottom: 16 }}>
+              Une idée de goodie ou d'article que tu aimerais voir dans la boutique ? Décris-la
+              ci-dessous — ta suggestion est transmise directement aux responsables du club.
+            </p>
+            <div className="champ">
+              <label>Ton idée *</label>
+              <textarea
+                rows={4}
+                value={descriptionIdee}
+                onChange={(e) => setDescriptionIdee(e.target.value)}
+                placeholder="Ex. : un bonnet aux couleurs du club, un porte-clés palet…"
+              />
+            </div>
+            <div className="champ">
+              <label>Lien (facultatif)</label>
+              <input
+                type="text"
+                value={lienIdee}
+                onChange={(e) => setLienIdee(e.target.value)}
+                placeholder="Lien vers une photo ou un modèle similaire"
+              />
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                gap: 12,
+                maxWidth: 480,
+              }}
+            >
+              <div className="champ">
+                <label>Ton prénom (facultatif)</label>
+                <input value={nomIdee} onChange={(e) => setNomIdee(e.target.value)} />
+              </div>
+              <div className="champ">
+                <label>Ton téléphone (facultatif)</label>
+                <input
+                  type="tel"
+                  value={telephoneIdee}
+                  onChange={(e) => setTelephoneIdee(e.target.value)}
+                  placeholder="06 12 34 56 78"
+                />
+              </div>
+            </div>
+            <p style={{ color: 'var(--texte-clair)', fontSize: '0.8rem', marginTop: -6, marginBottom: 16 }}>
+              Laisser ton prénom et ton téléphone est facultatif — utile seulement si les
+              responsables veulent te recontacter à ce sujet.
+            </p>
+
+            {erreurIdee && <p className="erreur">{erreurIdee}</p>}
+            {messageSuccesIdee && (
+              <p style={{ color: 'var(--vert)', fontWeight: 700 }}>{messageSuccesIdee}</p>
+            )}
+
+            <button
+              type="button"
+              className="bouton-principal"
+              disabled={!descriptionIdee.trim() || envoiIdeeEnCours}
+              onClick={envoyerIdee}
+            >
+              {envoiIdeeEnCours ? 'Envoi…' : 'Envoyer mon idée'}
+            </button>
           </div>
         )}
 
