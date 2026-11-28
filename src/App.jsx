@@ -3,6 +3,7 @@ import { ensureSupabaseSession, estUneSessionGoogle, supabase } from './supabase
 import Login from './screens/Login.jsx'
 import Vente from './screens/Vente.jsx'
 import Commande from './screens/Commande.jsx'
+import SuiviCommande from './screens/SuiviCommande.jsx'
 import AdminProduits from './screens/AdminProduits.jsx'
 import AdminBenevoles from './screens/AdminBenevoles.jsx'
 import Reapprovisionnement from './screens/Reapprovisionnement.jsx'
@@ -229,12 +230,12 @@ export default function App() {
     if (!benevole) bulleDejaMontree.current = false
   }, [benevole])
 
-  // Recharge le compteur à chaque passage par l'écran Commande ou
+  // Recharge le compteur à chaque passage par l'écran Suivi de commande ou
   // Réapprovisionnement (en y entrant pour avoir un chiffre à jour, et en
   // le quittant pour refléter tout de suite les actions prises, sans
   // attendre le prochain rafraîchissement automatique).
   useEffect(() => {
-    if (ecran === 'commande' || ecran === 'reappro') chargerNotifications()
+    if (ecran === 'suivi' || ecran === 'reappro') chargerNotifications()
   }, [ecran, chargerNotifications])
 
   // Si le réglage est désactivé pendant qu'un bénévole se trouve sur
@@ -259,7 +260,7 @@ export default function App() {
     const estResponsable = benevole?.role === 'responsable'
     if (
       !estResponsable &&
-      ['produits', 'benevoles', 'historique', 'caisse', 'reappro'].includes(ecran)
+      ['produits', 'benevoles', 'historique', 'caisse', 'reappro', 'suivi'].includes(ecran)
     ) {
       setEcran('vente')
     }
@@ -332,7 +333,7 @@ export default function App() {
               <button
                 className="bouton-principal"
                 onClick={() => {
-                  setEcran('commande')
+                  setEcran('suivi')
                   setBulleNotifVisible(false)
                 }}
               >
@@ -388,13 +389,10 @@ export default function App() {
             </button>
           )}
           <button
-            className={`bouton-avec-badge ${ecran === 'commande' ? 'actif' : ''}`}
+            className={ecran === 'commande' ? 'actif' : ''}
             onClick={() => setEcran('commande')}
           >
             Commande
-            {estResponsable && totalNotifCommande > 0 && (
-              <span className="badge-notif">{totalNotifCommande}</span>
-            )}
           </button>
           {estResponsable && (
             <>
@@ -409,6 +407,15 @@ export default function App() {
                 onClick={() => setEcran('benevoles')}
               >
                 Bénévoles
+              </button>
+              <button
+                className={`bouton-avec-badge ${ecran === 'suivi' ? 'actif' : ''}`}
+                onClick={() => setEcran('suivi')}
+              >
+                Suivi de commande
+                {totalNotifCommande > 0 && (
+                  <span className="badge-notif">{totalNotifCommande}</span>
+                )}
               </button>
               <button
                 className={`bouton-avec-badge ${ecran === 'reappro' ? 'actif' : ''}`}
@@ -451,6 +458,9 @@ export default function App() {
         {ecran === 'palet' && jeuPaletMode !== 'desactive' && <JeuPalet benevole={benevole} />}
         {ecran === 'gourde' && gourdeActif && <GourdePerso benevole={benevole} />}
         {ecran === 'commande' && <Commande benevole={benevole} />}
+        {ecran === 'suivi' && estResponsable && (
+          <SuiviCommande benevole={benevole} />
+        )}
         {ecran === 'produits' && estResponsable && (
           <AdminProduits
             benevole={benevole}
