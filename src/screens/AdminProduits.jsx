@@ -153,6 +153,14 @@ export default function AdminProduits({
     return a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' })
   }
 
+  // Même regroupement que l'écran Vente (goodies, puis adulte, puis
+  // enfant) : à catégorie égale, l'ordre de la colonne `ordre` est
+  // conservé grâce au tri stable de Array.prototype.sort — c'est cet
+  // ordre que les flèches ▲▼ modifient (voir deplacerProduit), pour que
+  // la position affichée ici corresponde exactement à celle vue par les
+  // bénévoles sur Vente et Commande.
+  const ORDRE_CATEGORIES_ADMIN = { goodies: 0, adulte: 1, enfant: 2 }
+
   const produitsActifs = useMemo(
     () =>
       produits
@@ -162,7 +170,11 @@ export default function AdminProduits({
             !p.archive_le &&
             categoriesActives[categorieProduit(p)]
         )
-        .sort(parNomAlphabetique),
+        .slice()
+        .sort(
+          (a, b) =>
+            ORDRE_CATEGORIES_ADMIN[categorieProduit(a)] - ORDRE_CATEGORIES_ADMIN[categorieProduit(b)]
+        ),
     [produits, categoriesActives]
   )
   const produitsArchives = useMemo(
@@ -225,6 +237,27 @@ export default function AdminProduits({
     )
     afficherMessage(produit.id, 'Enregistré ✓')
     return true
+  }
+
+  // Réorganisation manuelle (flèches ▲▼) : échange la position (`ordre`)
+  // du produit avec son voisin immédiat dans la MÊME catégorie — voir
+  // deplacer_produit côté base. On recharge tout le catalogue après coup
+  // plutôt que de rejouer le tri en local, pour rester simple et toujours
+  // fidèle à ce que la base a réellement enregistré.
+  const [deplacementEnCours, setDeplacementEnCours] = useState({})
+
+  async function deplacerProduit(produit, direction) {
+    setDeplacementEnCours((e) => ({ ...e, [produit.id]: true }))
+    const { error } = await supabase.rpc('deplacer_produit', {
+      p_benevole_id: benevole.id,
+      p_produit_id: produit.id,
+      p_direction: direction,
+    })
+    if (error) {
+      afficherMessage(produit.id, 'Erreur de déplacement')
+    }
+    await charger()
+    setDeplacementEnCours((e) => ({ ...e, [produit.id]: false }))
   }
 
   async function sauvegarderStock(variante, produitId, nouvelleValeur) {
@@ -1018,7 +1051,9 @@ export default function AdminProduits({
         </div>
         <p style={{ color: 'var(--texte-clair)' }}>
           Les prix, le stock et les photos se mettent à jour immédiatement pour
-          tous les bénévoles. Triés par ordre alphabétique.
+          tous les bénévoles. Triés comme sur l'écran Vente (par catégorie,
+          puis par ordre d'affichage) — utilise les flèches ▲▼ pour changer
+          la position d'un article au sein de sa catégorie.
         </p>
         <p style={{ color: 'var(--texte-clair)' }}>
           Décoche <strong>En vente</strong> sur un article pour qu'il
@@ -1066,7 +1101,7 @@ export default function AdminProduits({
             </tr>
           </thead>
           <tbody>
-            {produitsActifs.map((produit) => {
+            {produitsActifs.map((produit, index) => {
               const categorie = categorieProduit(produit)
               const fondLigne =
                 categorie === 'enfant'
@@ -1074,6 +1109,14 @@ export default function AdminProduits({
                   : categorie === 'adulte'
                     ? 'var(--fond-ligne-adulte)'
                     : undefined
+              // Premier/dernier DE SA CATÉGORIE dans la liste actuellement
+              // affichée (pas forcément du catalogue entier si un filtre de
+              // catégorie est actif) — détermine quelles flèches désactiver.
+              const estPremierDeCategorie =
+                index === 0 || categorieProduit(produitsActifs[index - 1]) !== categorie
+              const estDernierDeCategorie =
+                index === produitsActifs.length - 1 ||
+                categorieProduit(produitsActifs[index + 1]) !== categorie
               return (
               <Fragment key={produit.id}>
               <tr style={fondLigne ? { background: fondLigne } : undefined}>
@@ -1294,6 +1337,26 @@ export default function AdminProduits({
                 </td>
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <button
+                        type="button"
+                        className="bouton-icone"
+                        title="Monter dans la liste (au sein de sa catégorie)"
+                        disabled={estPremierDeCategorie || !!deplacementEnCours[produit.id]}
+                        onClick={() => deplacerProduit(produit, 'monter')}
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        className="bouton-icone"
+                        title="Descendre dans la liste (au sein de sa catégorie)"
+                        disabled={estDernierDeCategorie || !!deplacementEnCours[produit.id]}
+                        onClick={() => deplacerProduit(produit, 'descendre')}
+                      >
+                        ▼
+                      </button>
+                    </div>
                     <button
                       className="bouton-icone"
                       title="Modifier le nom / la référence"
