@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { formatEuros } from '../constants.js'
 import { useFermetureRetour } from '../lib/useFermetureRetour.js'
 
-export default function PaiementModal({ total, onValider, onFermer, enCours }) {
+export default function PaiementModal({ total, onValider, onFermer, enCours, erreur }) {
   // La touche/geste "retour" du téléphone referme cette modale (sauf si un
   // enregistrement est en cours), au lieu de faire quitter l'application.
   useFermetureRetour(true, () => {
@@ -86,6 +86,8 @@ export default function PaiementModal({ total, onValider, onFermer, enCours }) {
             )}
           </>
         )}
+
+        {erreur && <p className="erreur">{erreur}</p>}
 
         <div className="modale-actions">
           <button className="bouton-secondaire" onClick={onFermer} disabled={enCours}>
