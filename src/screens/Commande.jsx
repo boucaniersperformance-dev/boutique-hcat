@@ -353,6 +353,40 @@ export default function Commande({ benevole }) {
           </div>
         )}
 
+        {erreurEnvoi && <p className="erreur">{erreurEnvoi}</p>}
+        {messageSucces && (
+          <p style={{ color: 'var(--vert)', fontWeight: 700 }}>{messageSucces}</p>
+        )}
+
+        <label
+          className="chk"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontWeight: 600 }}
+        >
+          <input
+            type="checkbox"
+            checked={payerImmediatement}
+            onChange={(e) => setPayerImmediatement(e.target.checked)}
+          />
+          💳 Encaisser tout de suite (le client paie maintenant)
+        </label>
+
+        <button
+          ref={refBoutonEnregistrer}
+          className="bouton-principal"
+          style={{ marginTop: 10, marginBottom: 28 }}
+          disabled={!peutValider || enregistrementEnCours}
+          onClick={enregistrerCommande}
+          title={
+            !ficheClientComplete
+              ? 'Renseigne le nom, le prénom et un numéro de téléphone valide'
+              : lignes.length === 0
+                ? 'Ajoute au moins un article'
+                : undefined
+          }
+        >
+          {enregistrementEnCours ? 'Enregistrement…' : 'Enregistrer la commande'}
+        </button>
+
         <h3 style={{ marginBottom: 10 }}>Catalogue</h3>
         {chargementProduits && <p className="chargement">Chargement des produits…</p>}
         {erreurProduits && <p className="erreur">{erreurProduits}</p>}
@@ -389,40 +423,6 @@ export default function Commande({ benevole }) {
             })}
           </div>
         )}
-
-        {erreurEnvoi && <p className="erreur">{erreurEnvoi}</p>}
-        {messageSucces && (
-          <p style={{ color: 'var(--vert)', fontWeight: 700 }}>{messageSucces}</p>
-        )}
-
-        <label
-          className="chk"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontWeight: 600 }}
-        >
-          <input
-            type="checkbox"
-            checked={payerImmediatement}
-            onChange={(e) => setPayerImmediatement(e.target.checked)}
-          />
-          💳 Encaisser tout de suite (le client paie maintenant)
-        </label>
-
-        <button
-          ref={refBoutonEnregistrer}
-          className="bouton-principal"
-          style={{ marginTop: 10 }}
-          disabled={!peutValider || enregistrementEnCours}
-          onClick={enregistrerCommande}
-          title={
-            !ficheClientComplete
-              ? 'Renseigne le nom, le prénom et un numéro de téléphone valide'
-              : lignes.length === 0
-                ? 'Ajoute au moins un article'
-                : undefined
-          }
-        >
-          {enregistrementEnCours ? 'Enregistrement…' : 'Enregistrer la commande'}
-        </button>
       </div>
 
       {produitOuvert && (
