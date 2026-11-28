@@ -195,6 +195,16 @@ export default function Commande({ benevole }) {
   const [erreurEnvoi, setErreurEnvoi] = useState(null)
   const [messageSucces, setMessageSucces] = useState(null)
 
+  // --- Encaissement immédiat à la création (le client paie tout de suite
+  // au lieu d'attendre que la commande soit prête) : réutilise la même
+  // modale de paiement, mais avec son propre état, indépendant de celui
+  // du détail d'une commande déjà enregistrée.
+  const [payerImmediatement, setPayerImmediatement] = useState(false)
+  const [commandeCreeePourPaiement, setCommandeCreeePourPaiement] = useState(null)
+  const [paiementCreationOuvert, setPaiementCreationOuvert] = useState(false)
+  const [paiementCreationEnCours, setPaiementCreationEnCours] = useState(false)
+  const [erreurPaiementCreation, setErreurPaiementCreation] = useState(null)
+
   // --- Panier flottant : raccourci pour rejoindre directement le bouton
   // de validation, tout en bas de la page (après le long catalogue).
   const refBoutonEnregistrer = useRef(null)
@@ -211,19 +221,31 @@ export default function Commande({ benevole }) {
   const [chargementCommandes, setChargementCommandes] = useState(true)
   const [erreurCommandes, setErreurCommandes] = useState(null)
 
-  // Filtres indépendants : préparation (en_attente / traitee) et paiement
-  // (a_regler / payee) — une commande peut avancer sur l'un sans l'autre.
-  const [filtrePreparation, setFiltrePreparation] = useState('tout')
+  // Filtre de paiement (à régler / payées) — la préparation (en cours /
+  // finalisée) n'est plus un filtre : les deux groupes s'affichent toujours
+  // côte à côte, séparément (voir commandesEnCours / commandesFinalisees).
   const [filtrePaiement, setFiltrePaiement] = useState('tout')
+  const [suiviReduit, setSuiviReduit] = useState(false)
 
   const commandesFiltrees = useMemo(
     () =>
       commandes.filter(
-        (c) =>
-          (filtrePreparation === 'tout' || c.statut === filtrePreparation) &&
-          (filtrePaiement === 'tout' || c.statut_paiement === filtrePaiement)
+        (c) => filtrePaiement === 'tout' || c.statut_paiement === filtrePaiement
       ),
-    [commandes, filtrePreparation, filtrePaiement]
+    [commandes, filtrePaiement]
+  )
+
+  const commandesEnCours = useMemo(
+    () => commandesFiltrees.filter((c) => c.statut !== 'traitee'),
+    [commandesFiltrees]
+  )
+  const commandesFinalisees = useMemo(
+    () => commandesFiltrees.filter((c) => c.statut === 'traitee'),
+    [commandesFiltrees]
+  )
+  const commandesEnCoursCompte = useMemo(
+    () => commandes.filter((c) => c.statut !== 'traitee').length,
+    [commandes]
   )
 
   // --- Détail d'une commande (clic sur son numéro) : lignes avec case
@@ -233,6 +255,8 @@ export default function Commande({ benevole }) {
   const [paiementCommandeOuvert, setPaiementCommandeOuvert] = useState(false)
   const [paiementEnCours, setPaiementEnCours] = useState(false)
   const [erreurPaiement, setErreurPaiement] = useState(null)
+  const [remiseEnCours, setRemiseEnCours] = useState(false)
+  const [erreurRemise, setErreurRemise] = useState(null)
 
   // --- Finalisation d'une commande (date de retrait + notification) ---
   const [finalisationOuverte, setFinalisationOuverte] = useState(false)
@@ -286,6 +310,10 @@ export default function Commande({ benevole }) {
   useFermetureRetour(!!demandeAExaminer, () => {
     if (!decisionEnCours) setDemandeAExaminer(null)
   })
+
+  // --- Panneau réductible (replié = seules l'entête et la pastille de
+  // notification restent visibles).
+  const [demandesReduit, setDemandesReduit] = useState(false)
 
   const demandesEnAttente = useMemo(
     () => demandesAnnulation.filter((d) => d.statut === 'en_attente'),
@@ -442,7 +470,7 @@ export default function Commande({ benevole }) {
     setErreurEnvoi(null)
     setMessageSucces(null)
 
-    const { error } = await supabase.rpc('enregistrer_commande', {
+    const { data, error } = await supabase.rpc('enregistrer_commande', {
       p_benevole_id: benevole.id,
       p_lignes: lignes.map((l) => ({
         produit_id: l.produit_id,
@@ -462,12 +490,53 @@ export default function Commande({ benevole }) {
       return
     }
 
+    const creee = Array.isArray(data) ? data[0] : data
+    const totalCommande = lignes.reduce((total, l) => {
+      const produit = produits.find((p) => p.id === l.produit_id)
+      return total + (produit ? produit.prix * l.quantite : 0)
+    }, 0)
+    const demandePaiementImmediat = payerImmediatement
+
     setLignes([])
     setNomClient('')
     setPrenomClient('')
     setTelephoneClient('')
     setEmailClient('')
+    setPayerImmediatement(false)
     setMessageSucces('Commande enregistrée ✓')
+    chargerCommandes()
+
+    if (demandePaiementImmediat && creee?.id) {
+      setCommandeCreeePourPaiement({
+        id: creee.id,
+        numero_commande: creee.numero_commande,
+        total: totalCommande,
+      })
+      setErreurPaiementCreation(null)
+      setPaiementCreationOuvert(true)
+    }
+  }
+
+  // Encaissement juste après la création, si « Encaisser tout de suite » a
+  // été coché — même RPC que l'encaissement depuis le suivi des commandes.
+  async function validerPaiementCreation(mode, montantRecu) {
+    if (!commandeCreeePourPaiement) return
+    setPaiementCreationEnCours(true)
+    setErreurPaiementCreation(null)
+    const { error } = await supabase.rpc('marquer_commande_payee', {
+      p_benevole_id: benevole.id,
+      p_commande_id: commandeCreeePourPaiement.id,
+      p_mode_paiement: mode,
+      p_montant_recu: montantRecu,
+    })
+    setPaiementCreationEnCours(false)
+    if (error) {
+      setErreurPaiementCreation(error.message || "L'encaissement a échoué. Réessaie.")
+      return
+    }
+    setPaiementCreationOuvert(false)
+    setMessageSucces(`Commande ${commandeCreeePourPaiement.numero_commande} enregistrée et payée ✓`)
+    setCommandeCreeePourPaiement(null)
     chargerCommandes()
   }
 
@@ -553,6 +622,26 @@ export default function Commande({ benevole }) {
     await rafraichirEtResynchroniser(commandeDetail.id)
   }
 
+  // Marque la commande comme remise au client (ou annule ce marquage) :
+  // indépendant de la préparation et du paiement, pour savoir qui est venu
+  // récupérer sa commande.
+  async function toggleRemiseCommande() {
+    if (!commandeDetail) return
+    setRemiseEnCours(true)
+    setErreurRemise(null)
+    const { error } = await supabase.rpc('marquer_commande_remise', {
+      p_benevole_id: benevole.id,
+      p_commande_id: commandeDetail.id,
+      p_remise: !commandeDetail.remise_le,
+    })
+    setRemiseEnCours(false)
+    if (error) {
+      setErreurRemise(error.message || "L'enregistrement a échoué. Réessaie.")
+      return
+    }
+    await rafraichirEtResynchroniser(commandeDetail.id)
+  }
+
   // Ouvre la modale de finalisation : charge d'abord les prochains matchs à
   // domicile parmi lesquels choisir la date de retrait.
   async function ouvrirFinalisation() {
@@ -592,6 +681,83 @@ export default function Commande({ benevole }) {
     await rafraichirEtResynchroniser(commandeDetail.id)
   }
 
+  // Rendu d'une ligne du tableau "Suivi des commandes", partagé entre la
+  // section "en cours" et la section "finalisées" pour éviter de dupliquer
+  // les ~10 colonnes.
+  function ligneCommande(c) {
+    return (
+      <tr key={c.id}>
+        <td>
+          <button type="button" className="lien-commande" onClick={() => ouvrirDetail(c)}>
+            {c.numero_commande || '—'}
+          </button>
+        </td>
+        <td>
+          {c.prenom_client} {c.nom_client}
+          {c.email_client && (
+            <span title={`Recevra un récapitulatif : ${c.email_client}`} style={{ marginLeft: 4 }}>
+              📧
+            </span>
+          )}
+        </td>
+        <td>{c.telephone_client}</td>
+        <td style={{ maxWidth: 260 }}>{resumeLignesMultiligne(c.lignes)}</td>
+        <td>{c.benevole_nom || '—'}</td>
+        <td>
+          {c.origine === 'public' ? (
+            <span style={{ color: 'var(--bleu)', fontWeight: 700 }}>En ligne (QR)</span>
+          ) : (
+            <span style={{ color: 'var(--texte-clair)' }}>En boutique</span>
+          )}
+        </td>
+        <td>{new Date(c.created_at).toLocaleString('fr-FR')}</td>
+        <td>
+          {c.statut === 'traitee' ? (
+            <span style={{ color: 'var(--vert)', fontWeight: 700 }}>
+              ✓ Prête
+              {c.date_retrait_prevue && (
+                <div style={{ fontWeight: 400, fontSize: '0.78rem', color: 'var(--texte-clair)' }}>
+                  Retrait le {formatDateRetrait(c.date_retrait_prevue)}
+                </div>
+              )}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--orange)', fontWeight: 700 }}>En attente</span>
+          )}
+        </td>
+        <td>
+          {c.statut_paiement === 'payee' ? (
+            <span style={{ color: 'var(--vert)', fontWeight: 700 }}>✓ Payée</span>
+          ) : (
+            <span style={{ color: 'var(--orange)', fontWeight: 700 }}>À régler</span>
+          )}
+        </td>
+        <td>
+          {c.remise_le ? (
+            <span style={{ color: 'var(--vert)', fontWeight: 700 }}>
+              ✓ Remis
+              <div style={{ fontWeight: 400, fontSize: '0.78rem', color: 'var(--texte-clair)' }}>
+                {new Date(c.remise_le).toLocaleDateString('fr-FR')}
+                {c.remise_par_nom ? ` · ${c.remise_par_nom}` : ''}
+              </div>
+            </span>
+          ) : (
+            <span style={{ color: 'var(--texte-clair)' }}>—</span>
+          )}
+        </td>
+        <td>
+          <button
+            className="bouton-icone"
+            title="Annuler cette commande"
+            onClick={() => ouvrirSuppression(c)}
+          >
+            ×
+          </button>
+        </td>
+      </tr>
+    )
+  }
+
   return (
     <>
       <div className="bloc">
@@ -628,13 +794,14 @@ export default function Commande({ benevole }) {
               placeholder="06 12 34 56 78"
             />
           </div>
-          <div className="champ">
+          <div className="champ" style={{ gridColumn: '1 / -1' }}>
             <label>Email du client (facultatif)</label>
             <input
               type="email"
               value={emailClient}
               onChange={(e) => setEmailClient(e.target.value)}
               placeholder="client@exemple.fr"
+              style={{ width: '100%' }}
             />
           </div>
         </div>
@@ -651,7 +818,10 @@ export default function Commande({ benevole }) {
 
       {estResponsable && (
         <div className="bloc" style={{ marginTop: 32 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}
+            onClick={() => setDemandesReduit((v) => !v)}
+          >
             <h2 style={{ margin: 0 }}>
               Demandes d'annulation (clients)
               {demandesEnAttente.length > 0 && (
@@ -671,20 +841,37 @@ export default function Commande({ benevole }) {
                 </span>
               )}
             </h2>
-            {demandesTraitees.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {!demandesReduit && demandesTraitees.length > 0 && (
+                <button
+                  type="button"
+                  className="bouton-icone"
+                  title="Purger les demandes déjà traitées"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    ouvrirPurge()
+                  }}
+                >
+                  🗑️
+                </button>
+              )}
               <button
                 type="button"
                 className="bouton-icone"
-                title="Purger les demandes déjà traitées"
-                onClick={ouvrirPurge}
+                title={demandesReduit ? 'Déplier' : 'Replier'}
+                aria-label={demandesReduit ? 'Déplier' : 'Replier'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setDemandesReduit((v) => !v)
+                }}
               >
-                🗑️
+                {demandesReduit ? '▾' : '▴'}
               </button>
-            )}
+            </div>
           </div>
-          {chargementDemandes && <p className="chargement">Chargement…</p>}
-          {erreurDemandes && <p className="erreur">{erreurDemandes}</p>}
-          {!chargementDemandes && !erreurDemandes && (
+          {!demandesReduit && chargementDemandes && <p className="chargement">Chargement…</p>}
+          {!demandesReduit && erreurDemandes && <p className="erreur">{erreurDemandes}</p>}
+          {!demandesReduit && !chargementDemandes && !erreurDemandes && (
             <div style={{ overflowX: 'auto' }}>
               <table className="tableau-admin">
                 <thead>
@@ -759,135 +946,135 @@ export default function Commande({ benevole }) {
 
       {estResponsable && (
         <div className="bloc" style={{ marginTop: 32 }}>
-          <h2>Suivi des commandes</h2>
-
-          <div className="filtres-segments">
-            <span className="etiquette">Préparation :</span>
-            {[
-              { cle: 'tout', label: 'Toutes' },
-              { cle: 'en_attente', label: 'En attente' },
-              { cle: 'traitee', label: 'Prêtes' },
-            ].map((opt) => (
-              <button
-                key={opt.cle}
-                type="button"
-                className={filtrePreparation === opt.cle ? 'selectionne' : ''}
-                onClick={() => setFiltrePreparation(opt.cle)}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}
+            onClick={() => setSuiviReduit((v) => !v)}
+          >
+            <h2 style={{ margin: 0 }}>
+              Suivi des commandes
+              {commandesEnCoursCompte > 0 && (
+                <span
+                  style={{
+                    marginLeft: 10,
+                    background: 'var(--orange)',
+                    color: 'white',
+                    borderRadius: 999,
+                    padding: '2px 10px',
+                    fontSize: '0.85rem',
+                    fontWeight: 700,
+                    verticalAlign: 'middle',
+                  }}
+                >
+                  {commandesEnCoursCompte}
+                </span>
+              )}
+            </h2>
+            <button
+              type="button"
+              className="bouton-icone"
+              title={suiviReduit ? 'Déplier' : 'Replier'}
+              aria-label={suiviReduit ? 'Déplier' : 'Replier'}
+              onClick={(e) => {
+                e.stopPropagation()
+                setSuiviReduit((v) => !v)
+              }}
+            >
+              {suiviReduit ? '▾' : '▴'}
+            </button>
           </div>
-          <div className="filtres-segments">
-            <span className="etiquette">Paiement :</span>
-            {[
-              { cle: 'tout', label: 'Tous' },
-              { cle: 'a_regler', label: 'À régler' },
-              { cle: 'payee', label: 'Payées' },
-            ].map((opt) => (
-              <button
-                key={opt.cle}
-                type="button"
-                className={filtrePaiement === opt.cle ? 'selectionne' : ''}
-                onClick={() => setFiltrePaiement(opt.cle)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
 
-          {chargementCommandes && <p className="chargement">Chargement…</p>}
-          {erreurCommandes && <p className="erreur">{erreurCommandes}</p>}
-          {!chargementCommandes && !erreurCommandes && (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="tableau-admin">
-                <thead>
-                  <tr>
-                    <th>Numéro</th>
-                    <th>Client</th>
-                    <th>Téléphone</th>
-                    <th>Articles</th>
-                    <th>Enregistrée par</th>
-                    <th>Origine</th>
-                    <th>Date</th>
-                    <th>Préparation</th>
-                    <th>Paiement</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {commandesFiltrees.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <button
-                          type="button"
-                          className="lien-commande"
-                          onClick={() => ouvrirDetail(c)}
-                        >
-                          {c.numero_commande || '—'}
-                        </button>
-                      </td>
-                      <td>
-                        {c.prenom_client} {c.nom_client}
-                        {c.email_client && (
-                          <span title={`Recevra un récapitulatif : ${c.email_client}`} style={{ marginLeft: 4 }}>
-                            📧
-                          </span>
+          {!suiviReduit && (
+            <>
+              <div className="filtres-segments">
+                <span className="etiquette">Paiement :</span>
+                {[
+                  { cle: 'tout', label: 'Tous' },
+                  { cle: 'a_regler', label: 'À régler' },
+                  { cle: 'payee', label: 'Payées' },
+                ].map((opt) => (
+                  <button
+                    key={opt.cle}
+                    type="button"
+                    className={filtrePaiement === opt.cle ? 'selectionne' : ''}
+                    onClick={() => setFiltrePaiement(opt.cle)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {chargementCommandes && <p className="chargement">Chargement…</p>}
+              {erreurCommandes && <p className="erreur">{erreurCommandes}</p>}
+              {!chargementCommandes && !erreurCommandes && (
+                <>
+                  <h3 style={{ marginTop: 18, marginBottom: 8 }}>
+                    Commandes en cours ({commandesEnCours.length})
+                  </h3>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="tableau-admin">
+                      <thead>
+                        <tr>
+                          <th>Numéro</th>
+                          <th>Client</th>
+                          <th>Téléphone</th>
+                          <th>Articles</th>
+                          <th>Enregistrée par</th>
+                          <th>Origine</th>
+                          <th>Date</th>
+                          <th>Préparation</th>
+                          <th>Paiement</th>
+                          <th>Remise</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {commandesEnCours.map(ligneCommande)}
+                        {commandesEnCours.length === 0 && (
+                          <tr>
+                            <td colSpan={11} style={{ textAlign: 'center', color: 'var(--texte-clair)' }}>
+                              Aucune commande en cours
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td>{c.telephone_client}</td>
-                      <td style={{ maxWidth: 260 }}>{resumeLignesMultiligne(c.lignes)}</td>
-                      <td>{c.benevole_nom || '—'}</td>
-                      <td>
-                        {c.origine === 'public' ? (
-                          <span style={{ color: 'var(--bleu)', fontWeight: 700 }}>En ligne (QR)</span>
-                        ) : (
-                          <span style={{ color: 'var(--texte-clair)' }}>En boutique</span>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <h3 style={{ marginTop: 28, marginBottom: 8 }}>
+                    Commandes finalisées ({commandesFinalisees.length})
+                  </h3>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="tableau-admin">
+                      <thead>
+                        <tr>
+                          <th>Numéro</th>
+                          <th>Client</th>
+                          <th>Téléphone</th>
+                          <th>Articles</th>
+                          <th>Enregistrée par</th>
+                          <th>Origine</th>
+                          <th>Date</th>
+                          <th>Préparation</th>
+                          <th>Paiement</th>
+                          <th>Remise</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {commandesFinalisees.map(ligneCommande)}
+                        {commandesFinalisees.length === 0 && (
+                          <tr>
+                            <td colSpan={11} style={{ textAlign: 'center', color: 'var(--texte-clair)' }}>
+                              Aucune commande finalisée
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td>{new Date(c.created_at).toLocaleString('fr-FR')}</td>
-                      <td>
-                        {c.statut === 'traitee' ? (
-                          <span style={{ color: 'var(--vert)', fontWeight: 700 }}>
-                            ✓ Prête
-                            {c.date_retrait_prevue && (
-                              <div style={{ fontWeight: 400, fontSize: '0.78rem', color: 'var(--texte-clair)' }}>
-                                Retrait le {formatDateRetrait(c.date_retrait_prevue)}
-                              </div>
-                            )}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--orange)', fontWeight: 700 }}>En attente</span>
-                        )}
-                      </td>
-                      <td>
-                        {c.statut_paiement === 'payee' ? (
-                          <span style={{ color: 'var(--vert)', fontWeight: 700 }}>✓ Payée</span>
-                        ) : (
-                          <span style={{ color: 'var(--orange)', fontWeight: 700 }}>À régler</span>
-                        )}
-                      </td>
-                      <td>
-                        <button
-                          className="bouton-icone"
-                          title="Annuler cette commande"
-                          onClick={() => ouvrirSuppression(c)}
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {commandesFiltrees.length === 0 && (
-                    <tr>
-                      <td colSpan={10} style={{ textAlign: 'center', color: 'var(--texte-clair)' }}>
-                        Aucune commande ne correspond à ce filtre
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </>
           )}
         </div>
       )}
@@ -985,10 +1172,22 @@ export default function Commande({ benevole }) {
           <p style={{ color: 'var(--vert)', fontWeight: 700 }}>{messageSucces}</p>
         )}
 
+        <label
+          className="chk"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontWeight: 600 }}
+        >
+          <input
+            type="checkbox"
+            checked={payerImmediatement}
+            onChange={(e) => setPayerImmediatement(e.target.checked)}
+          />
+          💳 Encaisser tout de suite (le client paie maintenant)
+        </label>
+
         <button
           ref={refBoutonEnregistrer}
           className="bouton-principal"
-          style={{ marginTop: 16 }}
+          style={{ marginTop: 10 }}
           disabled={!peutValider || enregistrementEnCours}
           onClick={enregistrerCommande}
           title={
@@ -1112,9 +1311,20 @@ export default function Commande({ benevole }) {
                   <span style={{ color: 'var(--orange)', fontWeight: 700 }}>À régler</span>
                 )}
               </span>
+              <span>
+                {commandeDetail.remise_le ? (
+                  <span style={{ color: 'var(--vert)', fontWeight: 700 }}>
+                    ✓ Remis le {new Date(commandeDetail.remise_le).toLocaleString('fr-FR')}
+                    {commandeDetail.remise_par_nom ? ` par ${commandeDetail.remise_par_nom}` : ''}
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--texte-clair)', fontWeight: 700 }}>Pas encore remis</span>
+                )}
+              </span>
             </div>
 
             {erreurPaiement && <p className="erreur">{erreurPaiement}</p>}
+            {erreurRemise && <p className="erreur">{erreurRemise}</p>}
             {erreurFinalisation && !finalisationOuverte && (
               <p className="erreur">{erreurFinalisation}</p>
             )}
@@ -1161,6 +1371,15 @@ export default function Commande({ benevole }) {
                     💬 Envoyer un SMS
                   </a>
                 )}
+              {commandeDetail.statut === 'traitee' && (
+                <button
+                  className="bouton-secondaire"
+                  disabled={remiseEnCours}
+                  onClick={toggleRemiseCommande}
+                >
+                  {commandeDetail.remise_le ? '↩️ Annuler la remise' : '📦 Marquer comme remis'}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1172,6 +1391,16 @@ export default function Commande({ benevole }) {
           enCours={paiementEnCours}
           onFermer={() => setPaiementCommandeOuvert(false)}
           onValider={validerPaiementCommande}
+        />
+      )}
+
+      {paiementCreationOuvert && commandeCreeePourPaiement && (
+        <PaiementModal
+          total={commandeCreeePourPaiement.total}
+          enCours={paiementCreationEnCours}
+          erreur={erreurPaiementCreation}
+          onFermer={() => setPaiementCreationOuvert(false)}
+          onValider={validerPaiementCreation}
         />
       )}
 
